@@ -2,7 +2,7 @@
   "id": "lora2mqtt",
   "type": "integration",
   "name": "LoRa2MQTT",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "LoRa devices via lora2mqtt MQTT bridge",
   "icon": "Radio",
   "repo": "mchacher/sowel-plugin-lora2mqtt",
@@ -44,5 +44,15 @@
       "defaultValue": "lora2mqtt"
     }
   ],
-  "apiVersion": 2
+  "apiVersion": 2,
+  "requires": [
+    {
+      "capability": "mqtt-broker",
+      "settings": {
+        "url": "mqtt_url",
+        "username": "mqtt_username",
+        "password": "mqtt_password"
+      }
+    }
+  ]
 }
