@@ -126,6 +126,9 @@ function toContactBoolean(value: unknown): unknown {
 // ============================================================
 
 type MessageHandler = (topic: string, payload: Buffer) => void;
+/** Called on every live connection change, up and down, so the plugin's status
+ *  follows the socket instead of a snapshot taken at start. */
+type StatusHandler = (connected: boolean) => void;
 
 class MqttConnector {
   private client: MqttClient | null = null;
@@ -135,11 +138,13 @@ class MqttConnector {
   private url: string;
   private options: IClientOptions;
   private handlers: Map<string, MessageHandler[]> = new Map();
+  private onStatusChange?: StatusHandler;
 
-  constructor(url: string, options: { username?: string; password?: string; clientId: string }, logger: Logger) {
+  constructor(url: string, options: { username?: string; password?: string; clientId: string }, logger: Logger, onStatusChange?: StatusHandler) {
     this.url = url;
     this.options = { clientId: options.clientId, username: options.username, password: options.password, clean: true, reconnectPeriod: 5000 };
     this.logger = logger;
+    this.onStatusChange = onStatusChange;
   }
 
   async connect(): Promise<void> {
@@ -149,10 +154,18 @@ class MqttConnector {
 
       this.client = mqtt.connect(this.url, this.options);
 
-      this.client.on("connect", () => { this.lastErrorDetail = null; this.logger.info({ url: this.url }, "MQTT connected"); doResolve(); });
+      this.client.on("connect", () => {
+        this.lastErrorDetail = null;
+        this.logger.info({ url: this.url }, "MQTT connected");
+        // A subscribe() made while offline (broker not up yet at boot) never
+        // reaches the broker and mqtt.js does not retry it: replay them all.
+        this.resubscribeAll();
+        this.onStatusChange?.(true);
+        doResolve();
+      });
       this.client.on("reconnect", () => { this.logger.warn({ url: this.url }, "MQTT reconnecting"); });
-      this.client.on("disconnect", () => { this.logger.warn({ url: this.url }, "MQTT disconnected"); });
-      this.client.on("offline", () => { this.logger.warn({ url: this.url }, "MQTT offline"); });
+      this.client.on("disconnect", () => { this.logger.warn({ url: this.url }, "MQTT disconnected"); this.onStatusChange?.(false); });
+      this.client.on("offline", () => { this.logger.warn({ url: this.url }, "MQTT offline"); this.onStatusChange?.(false); });
       this.client.on("error", (err) => { this.lastErrorDetail = describeMqttError(err, this.url); this.logger.error({ err: err.message } as Record<string, unknown>, "MQTT error"); doResolve(); });
       this.client.on("message", (topic, payload) => { this.routeMessage(topic, payload); });
 
@@ -163,7 +176,17 @@ class MqttConnector {
   subscribe(topicPattern: string, handler: MessageHandler): void {
     if (!this.handlers.has(topicPattern)) this.handlers.set(topicPattern, []);
     this.handlers.get(topicPattern)!.push(handler);
-    if (this.client) {
+    // Offline, resubscribeAll() picks this pattern up on the next real "connect".
+    if (this.client?.connected) {
+      this.client.subscribe(topicPattern, (err) => {
+        if (err) this.logger.error({ err, topic: topicPattern } as Record<string, unknown>, "Subscribe error");
+      });
+    }
+  }
+
+  private resubscribeAll(): void {
+    if (!this.client) return;
+    for (const topicPattern of this.handlers.keys()) {
       this.client.subscribe(topicPattern, (err) => {
         if (err) this.logger.error({ err, topic: topicPattern } as Record<string, unknown>, "Subscribe error");
       });
@@ -284,7 +307,22 @@ class Lora2MqttPlugin implements IntegrationPlugin {
     const baseTopic = this.getSetting("base_topic") ?? "lora2mqtt";
 
     try {
-      this.mqttConnector = new MqttConnector(mqttUrl, { username: mqttUsername, password: mqttPassword, clientId: mqttClientId }, this.logger);
+      const connector = new MqttConnector(
+        mqttUrl,
+        { username: mqttUsername, password: mqttPassword, clientId: mqttClientId },
+        this.logger,
+        // Follow the real socket for the plugin's whole life: a broker that is
+        // down at boot connects seconds later, and a one-shot read would leave
+        // the status on "disconnected" for good.
+        (connected) => {
+          // Ignore a connector this plugin no longer owns, and never resurrect
+          // a start() that failed.
+          if (this.mqttConnector !== connector || this.status === "error") return;
+          this.status = connected ? "connected" : "disconnected";
+          this.eventBus.emit({ type: connected ? "system.integration.connected" : "system.integration.disconnected", integrationId: this.id });
+        },
+      );
+      this.mqttConnector = connector;
       await this.mqttConnector.connect();
 
       // Subscribe to bridge/devices for discovery
@@ -302,10 +340,8 @@ class Lora2MqttPlugin implements IntegrationPlugin {
         this.handleAvailability(baseTopic, topic, payload);
       });
 
+      // Best-effort snapshot: the callback above corrects it once the broker answers.
       this.status = this.mqttConnector.isConnected() ? "connected" : "disconnected";
-      if (this.status === "connected") {
-        this.eventBus.emit({ type: "system.integration.connected", integrationId: this.id });
-      }
       this.logger.info("LoRa2MQTT started");
     } catch (err) {
       this.status = "error";
@@ -344,13 +380,13 @@ class Lora2MqttPlugin implements IntegrationPlugin {
         if (!node.friendly_name) continue;
         currentNames.add(node.friendly_name);
         const parsed = this.parseNode(baseTopic, node);
-        if (parsed) this.deviceManager.upsertFromDiscovery(baseTopic, "lora2mqtt", parsed);
+        if (parsed) this.deviceManager.upsertFromDiscovery(INTEGRATION_ID, "lora2mqtt", parsed);
       }
       // Drop contact key tracking for devices no longer present.
       for (const name of this.contactKeysByDevice.keys()) {
         if (!currentNames.has(name)) this.contactKeysByDevice.delete(name);
       }
-      this.deviceManager.removeStaleDevices(baseTopic, currentNames);
+      this.deviceManager.removeStaleDevices(INTEGRATION_ID, currentNames);
     } catch (err) {
       this.logger.error({ err } as Record<string, unknown>, "Failed to parse bridge/devices");
     }
@@ -379,7 +415,7 @@ class Lora2MqttPlugin implements IntegrationPlugin {
         }
       }
       if (Object.keys(cleaned).length > 0) {
-        this.deviceManager.updateDeviceData(baseTopic, rest, cleaned as Record<string, unknown>);
+        this.deviceManager.updateDeviceData(INTEGRATION_ID, rest, cleaned as Record<string, unknown>);
       }
     } catch { /* non-JSON ignored */ }
   }
@@ -393,7 +429,7 @@ class Lora2MqttPlugin implements IntegrationPlugin {
     try {
       const status = payload.toString();
       if (status === "online" || status === "offline") {
-        this.deviceManager.updateDeviceStatus(baseTopic, deviceName, status);
+        this.deviceManager.updateDeviceStatus(INTEGRATION_ID, deviceName, status);
       }
     } catch (err) {
       this.logger.error({ err, topic } as Record<string, unknown>, "Failed to parse availability");
