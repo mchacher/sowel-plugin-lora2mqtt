@@ -2,12 +2,12 @@
   "id": "lora2mqtt",
   "type": "integration",
   "name": "LoRa2MQTT",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "description": "LoRa devices via lora2mqtt MQTT bridge",
   "icon": "Radio",
   "repo": "mchacher/sowel-plugin-lora2mqtt",
   "author": "mchacher",
-  "sowelVersion": ">=1.2.12",
+  "sowelVersion": ">=1.102.0",
   "settings": [
     {
       "key": "mqtt_url",

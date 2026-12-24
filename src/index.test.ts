@@ -59,6 +59,28 @@ describe("lora2mqtt plugin", () => {
     fakeClient = new FakeMqttClient();
   });
 
+  it("keeps a chip's and the soil's readings out of the room's (sowel spec 245)", async () => {
+    const { plugin, deviceManager } = build();
+    const started = plugin.start();
+    fakeClient.connected = true;
+    fakeClient.emit("connect");
+    await started;
+
+    const keys = ["temperature", "device_temperature", "soil_temperature", "humidity", "soil_moisture"];
+    const data_keys = Object.fromEntries(keys.map((k) => [k, { type: "numeric", access: "r" }]));
+    const nodes = [{ node_id: 7, friendly_name: "potager", data_keys, is_active: true }];
+    fakeClient.emit("message", "lora2mqtt/bridge/devices", Buffer.from(JSON.stringify(nodes)));
+
+    const device = deviceManager.upsertFromDiscovery.mock.calls[0][2];
+    expect(device.data.map((d: { category: string }) => d.category)).toEqual([
+      "temperature",
+      "temperature_device",
+      "temperature_soil",
+      "humidity",
+      "humidity_soil",
+    ]);
+  });
+
   it("subscribes and goes connected when the broker comes up after Sowel", async () => {
     const { plugin, eventBus } = build();
     await startWithBrokerDown(plugin);
