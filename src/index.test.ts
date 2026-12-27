@@ -81,6 +81,22 @@ describe("lora2mqtt plugin", () => {
     ]);
   });
 
+  it("declares a relay as on or off, with the order that switches it (sowel spec 264)", async () => {
+    const { plugin, deviceManager } = build();
+    const started = plugin.start();
+    fakeClient.connected = true;
+    fakeClient.emit("connect");
+    await started;
+
+    const data_keys = { state: { type: "binary", access: "rw" } };
+    const nodes = [{ node_id: 8, friendly_name: "relais", data_keys, is_active: true }];
+    fakeClient.emit("message", "lora2mqtt/bridge/devices", Buffer.from(JSON.stringify(nodes)));
+
+    const device = deviceManager.upsertFromDiscovery.mock.calls[0][2];
+    expect(device.data).toMatchObject([{ key: "state", category: "on_off_state" }]);
+    expect(device.orders).toMatchObject([{ key: "state", category: "light_toggle" }]);
+  });
+
   it("subscribes and goes connected when the broker comes up after Sowel", async () => {
     const { plugin, eventBus } = build();
     await startWithBrokerDown(plugin);
