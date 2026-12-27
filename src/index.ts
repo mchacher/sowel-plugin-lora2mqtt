@@ -88,7 +88,7 @@ const PROPERTY_TO_CATEGORY: Record<string, DataCategory> = {
   co2: "co2",
   action: "action",
   contact: "contact",
-  state: "light_state",
+  state: "on_off_state",
   brightness: "light_brightness",
   color_temp: "light_brightness",
   rain: "rain",
@@ -96,7 +96,7 @@ const PROPERTY_TO_CATEGORY: Record<string, DataCategory> = {
 };
 
 const DATA_CATEGORY_TO_ORDER_CATEGORY: Record<string, string> = {
-  light_state: "light_toggle",
+  on_off_state: "light_toggle",
   gate_state: "gate_trigger",
   power: "toggle_power",
   shutter_position: "set_shutter_position",
