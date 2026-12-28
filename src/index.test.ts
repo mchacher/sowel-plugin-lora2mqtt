@@ -94,7 +94,7 @@ describe("lora2mqtt plugin", () => {
 
     const device = deviceManager.upsertFromDiscovery.mock.calls[0][2];
     expect(device.data).toMatchObject([{ key: "state", category: "on_off_state" }]);
-    expect(device.orders).toMatchObject([{ key: "state", category: "light_toggle" }]);
+    expect(device.orders).toMatchObject([{ key: "state", category: "toggle_power" }]);
   });
 
   it("subscribes and goes connected when the broker comes up after Sowel", async () => {
