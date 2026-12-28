@@ -7,7 +7,7 @@
   "icon": "Radio",
   "repo": "mchacher/sowel-plugin-lora2mqtt",
   "author": "mchacher",
-  "sowelVersion": ">=1.109.0",
+  "sowelVersion": ">=1.110.0",
   "settings": [
     {
       "key": "mqtt_url",

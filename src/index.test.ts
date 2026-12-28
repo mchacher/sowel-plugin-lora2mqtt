@@ -97,6 +97,62 @@ describe("lora2mqtt plugin", () => {
     expect(device.orders).toMatchObject([{ key: "state", category: "toggle_power" }]);
   });
 
+  it("declares a gate's relay as on or off, and its order still triggers the gate (sowel spec 271)", async () => {
+    const { plugin, deviceManager } = build();
+    const started = plugin.start();
+    fakeClient.connected = true;
+    fakeClient.emit("connect");
+    await started;
+
+    const gate = { access: "rw", category: "gate_state" };
+    const data_keys = {
+      R1: { type: "binary", ...gate },
+      R2: { type: "enum", values: ["ON", "OFF"], ...gate },
+      R3: { type: "binary", ...gate, order_category: "toggle_power" },
+      state: { type: "enum", access: "r", category: "gate_state", values: ["open", "closed"] },
+    };
+    const nodes = [{ node_id: 9, friendly_name: "portail", data_keys, is_active: true }];
+    fakeClient.emit("message", "lora2mqtt/bridge/devices", Buffer.from(JSON.stringify(nodes)));
+
+    const device = deviceManager.upsertFromDiscovery.mock.calls[0][2];
+    expect(device.data).toMatchObject([
+      { key: "R1", category: "on_off_state" },
+      { key: "R2", category: "on_off_state" },
+      { key: "R3", category: "on_off_state" },
+      { key: "state", category: "opening_state" },
+    ]);
+    expect(device.orders).toMatchObject([
+      { key: "R1", category: "gate_trigger" },
+      { key: "R2", category: "gate_trigger" },
+      { key: "R3", category: "toggle_power" },
+    ]);
+  });
+
+  it("does not take a lamp's color temperature for its brightness (sowel spec 271)", async () => {
+    const { plugin, deviceManager } = build();
+    const started = plugin.start();
+    fakeClient.connected = true;
+    fakeClient.emit("connect");
+    await started;
+
+    const data_keys = {
+      brightness: { type: "numeric", access: "rw" },
+      color_temp: { type: "numeric", access: "rw" },
+    };
+    const nodes = [{ node_id: 10, friendly_name: "lampe", data_keys, is_active: true }];
+    fakeClient.emit("message", "lora2mqtt/bridge/devices", Buffer.from(JSON.stringify(nodes)));
+
+    const device = deviceManager.upsertFromDiscovery.mock.calls[0][2];
+    expect(device.data).toMatchObject([
+      { key: "brightness", category: "light_brightness" },
+      { key: "color_temp", category: "light_color_temp" },
+    ]);
+    expect(device.orders).toMatchObject([
+      { key: "brightness", category: "set_brightness" },
+      { key: "color_temp", category: "set_color_temp" },
+    ]);
+  });
+
   it("subscribes and goes connected when the broker comes up after Sowel", async () => {
     const { plugin, eventBus } = build();
     await startWithBrokerDown(plugin);
