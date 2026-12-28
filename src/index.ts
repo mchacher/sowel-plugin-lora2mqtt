@@ -90,7 +90,7 @@ const PROPERTY_TO_CATEGORY: Record<string, DataCategory> = {
   contact: "contact",
   state: "on_off_state",
   brightness: "light_brightness",
-  color_temp: "light_brightness",
+  color_temp: "light_color_temp",
   rain: "rain",
   wind: "wind",
 };
@@ -101,7 +101,20 @@ const DATA_CATEGORY_TO_ORDER_CATEGORY: Record<string, string> = {
   power: "toggle_power",
   shutter_position: "set_shutter_position",
   light_brightness: "set_brightness",
+  light_color_temp: "set_color_temp",
 };
+
+/**
+ * The category Sowel is given for the one a node declares. `gate_state` is gone
+ * (sowel spec 271): what a gate's relay reports is on or off, and a gate that
+ * says where it is has an `opening_state`. The order keeps `gate_trigger`.
+ */
+function currentCategory(declared: DataCategory, dataType: DataType, values?: readonly string[]): DataCategory {
+  if (declared !== "gate_state") return declared;
+  const onOff = dataType === "boolean" ||
+    (values?.length === 2 && values.every((v) => /^(on|off)$/i.test(v)));
+  return onOff ? "on_off_state" : "opening_state";
+}
 
 /**
  * Coerce a raw contact_door value to boolean.
@@ -447,7 +460,8 @@ class Lora2MqttPlugin implements IntegrationPlugin {
     const contactKeys = new Set<string>();
     for (const [key, meta] of Object.entries(node.data_keys ?? {})) {
       let dataType: DataType = LORA_TYPE_TO_DATA_TYPE[meta.type] ?? "text";
-      const category: DataCategory = (meta.category as DataCategory) ?? PROPERTY_TO_CATEGORY[key] ?? "generic";
+      const declared: DataCategory = (meta.category as DataCategory) ?? PROPERTY_TO_CATEGORY[key] ?? "generic";
+      const category = currentCategory(declared, dataType, meta.values);
       // Sowel's contact_door category is consumed as a boolean (see gate state
       // derivation in equipment-manager). Force the type and track the key so
       // payload values get coerced at message time.
@@ -460,7 +474,7 @@ class Lora2MqttPlugin implements IntegrationPlugin {
       data.push({ key, type: dataType, category, unit: meta.unit });
 
       if (meta.access === "rw") {
-        const orderCategory = meta.order_category ?? DATA_CATEGORY_TO_ORDER_CATEGORY[category] ?? undefined;
+        const orderCategory = meta.order_category ?? DATA_CATEGORY_TO_ORDER_CATEGORY[declared] ?? undefined;
         orders.push({
           key, type: dataType, category: orderCategory,
           enumValues: meta.values, unit: meta.unit,
