@@ -96,7 +96,7 @@ const PROPERTY_TO_CATEGORY: Record<string, DataCategory> = {
 };
 
 const DATA_CATEGORY_TO_ORDER_CATEGORY: Record<string, string> = {
-  on_off_state: "light_toggle",
+  on_off_state: "toggle_power",
   gate_state: "gate_trigger",
   power: "toggle_power",
   shutter_position: "set_shutter_position",
